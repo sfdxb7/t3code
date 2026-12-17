@@ -68,6 +68,22 @@ export function claudeSignInUrl(value: string): string | undefined {
     : undefined;
 }
 
+// CSI sequences (colors, cursor moves) and OSC sequences such as hyperlinks (OSC 8).
+const ANSI_SEQUENCES =
+  /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-_]/gu;
+// A sign-in link that starts a line or follows whitespace, e.g. after "visit:".
+const PRINTED_URL = /(?:^|\s)(https:\/\/\S+)/u;
+
+/**
+ * The sign-in link in one line the CLI printed. Claude Code prints the link on its own line in
+ * some versions and after "If the browser didn't open, visit: " in others.
+ */
+export function claudeSignInUrlFromLine(line: string): string | undefined {
+  const text = line.replace(ANSI_SEQUENCES, "");
+  const match = PRINTED_URL.exec(text);
+  return match === null ? undefined : claudeSignInUrl(match[1]!);
+}
+
 function quoteShellArgument(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
@@ -234,7 +250,7 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
       Stream.decodeText(),
       Stream.splitLines,
       Stream.runForEach((line) => {
-        const url = line.trim().startsWith("https://") ? claudeSignInUrl(line) : undefined;
+        const url = claudeSignInUrlFromLine(line);
         return url === undefined
           ? Effect.void
           : Deferred.succeed(printedUrl, url).pipe(Effect.asVoid);
